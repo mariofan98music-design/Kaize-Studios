@@ -1,0 +1,688 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Global Helpers
+    // ---------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidUsername(u) {
+      return u is string && u.size() >= 3 && u.size() <= 30 && u.matches('^[a-zA-Z0-9_]+$');
+    }
+
+    function isValidUsernameLower(u) {
+      return u is string && u.size() >= 3 && u.size() <= 30 && u.matches('^[a-z0-9_]+$');
+    }
+
+    function isValidUrl(url, maxLen) {
+      return url is string && url.size() <= maxLen && (
+        url == '' ||
+        url.matches('^https://.*')
+      );
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // ---------------------------------------------------------
+    // Validation Blueprints
+    // ---------------------------------------------------------
+    function isValidUserProfile(data, userId) {
+      return data.uid is string
+        && data.uid == userId
+        && isValidUsername(data.username)
+        && isValidUsernameLower(data.usernameLower)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60
+        && isValidUrl(data.photoURL, 1000)
+        && data.bio is string && data.bio.size() <= 500
+        && data.accountType in ['artist', 'producer']
+        && data.followersCount is int && data.followersCount >= 0
+        && data.followingCount is int && data.followingCount >= 0
+        && data.postsCount is int && data.postsCount >= 0
+        && data.projectsCount is int && data.projectsCount >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivate(data, userId) {
+      return data.uid is string
+        && data.uid == userId
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.emailVerified is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUsernameReservation(data, usernameLower) {
+      return isValidUsernameLower(usernameLower)
+        && data.uid is string && data.uid == request.auth.uid
+        && isValidUsername(data.username)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPost(data) {
+      return data.authorId is string && isValidId(data.authorId)
+        && data.authorUsername is string && data.authorUsername.size() >= 3 && data.authorUsername.size() <= 30
+        && data.authorDisplayName is string && data.authorDisplayName.size() >= 1 && data.authorDisplayName.size() <= 60
+        && isValidUrl(data.authorPhotoURL, 1000)
+        && data.authorType in ['artist', 'producer']
+        && data.type in ['song', 'beat', 'video', 'update', 'project']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.description is string && data.description.size() <= 1500
+        && data.genre is string && data.genre.size() <= 40
+        && (!('bpm' in data) || (data.bpm is number && data.bpm >= 0 && data.bpm <= 300))
+        && (!('keySignature' in data) || (data.keySignature is string && data.keySignature.size() <= 20))
+        && isValidUrl(data.mediaUrl, 1500)
+        && data.mediaType is string && data.mediaType.size() <= 80
+        && data.mediaFileName is string && data.mediaFileName.size() <= 200
+        && data.durationSec is number && data.durationSec >= 0 && data.durationSec <= 7200
+        && data.waveformPeaks is list && data.waveformPeaks.size() <= 120
+        && (data.waveformPeaks.size() == 0 || data.waveformPeaks[0] is number)
+        && data.projectId is string && data.projectId.size() <= 128
+        && data.likesCount is int && data.likesCount >= 0
+        && data.commentsCount is int && data.commentsCount >= 0
+        && data.repostsCount is int && data.repostsCount >= 0
+        && data.playsCount is int && data.playsCount >= 0
+        && data.isPublic is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidComment(data) {
+      return data.authorId is string && data.authorId == request.auth.uid
+        && data.authorUsername is string && data.authorUsername.size() >= 3 && data.authorUsername.size() <= 30
+        && data.authorDisplayName is string && data.authorDisplayName.size() >= 1 && data.authorDisplayName.size() <= 60
+        && isValidUrl(data.authorPhotoURL, 1000)
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 1000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPostReaction(data, postId, userId) {
+      return data.userId is string && data.userId == userId
+        && data.postId is string && data.postId == postId
+        && data.createdAt is timestamp;
+    }
+
+    function isValidFollow(data) {
+      return isValidId(data.followerId)
+        && isValidId(data.followingId)
+        && data.followerId != data.followingId
+        && data.createdAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return isValidId(data.recipientId)
+        && isValidId(data.actorId)
+        && data.actorUsername is string && data.actorUsername.size() <= 30
+        && data.actorDisplayName is string && data.actorDisplayName.size() <= 60
+        && isValidUrl(data.actorPhotoURL, 1000)
+        && data.type in ['follow', 'like', 'comment', 'repost', 'mention', 'collab_invite', 'collab_accepted', 'project_update']
+        && data.targetId is string && data.targetId.size() <= 128
+        && data.targetTitle is string && data.targetTitle.size() <= 120
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 300
+        && data.read is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidProject(data) {
+      return isValidId(data.ownerId)
+        && data.ownerUsername is string && data.ownerUsername.size() <= 30
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 100
+        && data.description is string && data.description.size() <= 600
+        && data.bpm is number && data.bpm >= 40 && data.bpm <= 260
+        && data.timeSignature is string && data.timeSignature.size() >= 3 && data.timeSignature.size() <= 10
+        && data.musicalKey is string && data.musicalKey.size() <= 20
+        && data.isPublic is bool
+        && data.collaboratorIds is list && data.collaboratorIds.size() <= 20
+        && (data.collaboratorIds.size() == 0 || data.collaboratorIds[0] is string)
+        && data.masterVolume is number && data.masterVolume >= 0 && data.masterVolume <= 2
+        && data.masterEffects is list && data.masterEffects.size() <= 16
+        && data.tracks is list && data.tracks.size() <= 24
+        && (!('genre' in data) || (data.genre is string && data.genre.size() <= 40))
+        && (!('coverUrl' in data) || isValidUrl(data.coverUrl, 1500))
+        && (!('durationSec' in data) || (data.durationSec is number && data.durationSec >= 0 && data.durationSec <= 7200))
+        && data.version is int && data.version >= 1
+        && data.lastEditedBy is string && data.lastEditedBy.size() <= 128
+        && data.lastEditedByName is string && data.lastEditedByName.size() <= 60
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProjectCollaborator(data, userId) {
+      return data.userId is string && data.userId == userId
+        && data.username is string && data.username.size() <= 30
+        && data.displayName is string && data.displayName.size() <= 60
+        && isValidUrl(data.photoURL, 1000)
+        && data.role in ['owner', 'editor', 'viewer']
+        && data.addedBy is string && data.addedBy.size() <= 128
+        && data.addedAt is timestamp;
+    }
+
+    function isValidProjectComment(data) {
+      return data.authorId is string && data.authorId == request.auth.uid
+        && data.authorUsername is string && data.authorUsername.size() <= 30
+        && data.authorDisplayName is string && data.authorDisplayName.size() <= 60
+        && data.timeSec is number && data.timeSec >= 0 && data.timeSec <= 7200
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 1000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidInvitation(data) {
+      return isValidId(data.projectId)
+        && data.projectTitle is string && data.projectTitle.size() >= 1 && data.projectTitle.size() <= 100
+        && isValidId(data.inviterId)
+        && data.inviterUsername is string && data.inviterUsername.size() <= 30
+        && data.inviteeId is string && data.inviteeId.size() <= 128
+        && data.inviteeUsername is string && data.inviteeUsername.size() <= 30
+        && data.inviteeEmail is string && data.inviteeEmail.size() <= 254
+        && data.role in ['editor', 'viewer']
+        && data.status in ['pending', 'accepted', 'declined']
+        && data.inviteCode is string && data.inviteCode.size() >= 6 && data.inviteCode.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAudioPreset(data) {
+      return isValidId(data.ownerId)
+        && data.ownerUsername is string && data.ownerUsername.size() <= 30
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.category in ['vocal', 'rap', 'singing', 'mixing', 'custom']
+        && data.description is string && data.description.size() <= 300
+        && data.effects is list && data.effects.size() <= 16
+        && data.isPublic is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserSample(data) {
+      return isValidId(data.ownerId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.category in ['drum_kit', '808', 'kick', 'snare', 'hihat', 'percussion', 'melody', 'loop', 'fx', 'sample']
+        && data.packName is string && data.packName.size() <= 80
+        && data.bpm is number && data.bpm >= 0 && data.bpm <= 300
+        && data.keySignature is string && data.keySignature.size() <= 20
+        && data.durationSec is number && data.durationSec >= 0 && data.durationSec <= 600
+        && isValidUrl(data.audioUrl, 1500)
+        && data.createdAt is timestamp;
+    }
+
+    // ---------------------------------------------------------
+    // Relational Helpers for Projects & Invites
+    // ---------------------------------------------------------
+    function isProjectOwner(projectId) {
+      return isSignedIn()
+        && get(/databases/$(database)/documents/projects/$(projectId)).data.ownerId == request.auth.uid;
+    }
+
+    function isProjectOwnerAfter(projectId) {
+      return isSignedIn()
+        && getAfter(/databases/$(database)/documents/projects/$(projectId)).data.ownerId == request.auth.uid;
+    }
+
+    function isProjectEditor(projectId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/projects/$(projectId)/collaborators/$(request.auth.uid))
+        && get(/databases/$(database)/documents/projects/$(projectId)/collaborators/$(request.auth.uid)).data.role in ['owner', 'editor'];
+    }
+
+    function isProjectMember(projectId) {
+      return isSignedIn() && (
+        get(/databases/$(database)/documents/projects/$(projectId)).data.ownerId == request.auth.uid ||
+        request.auth.uid in get(/databases/$(database)/documents/projects/$(projectId)).data.collaboratorIds
+      );
+    }
+
+    function hasAcceptedInvite(projectId) {
+      return exists(/databases/$(database)/documents/invitations/$(projectId + '_' + request.auth.uid))
+        && getAfter(/databases/$(database)/documents/invitations/$(projectId + '_' + request.auth.uid)).data.status == 'accepted';
+    }
+
+    // ---------------------------------------------------------
+    // Public User Profiles (NO PII)
+    // ---------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isSignedIn();
+      allow list: if isSignedIn() && request.query.limit <= 100;
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && incoming().keys().hasAll(['uid', 'username', 'usernameLower', 'displayName', 'photoURL', 'bio', 'accountType', 'followersCount', 'followingCount', 'postsCount', 'projectsCount', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['uid', 'username', 'usernameLower', 'displayName', 'photoURL', 'bio', 'accountType', 'followersCount', 'followingCount', 'postsCount', 'projectsCount', 'createdAt', 'updatedAt'])
+        && isValidUserProfile(incoming(), userId)
+        && incoming().followersCount == 0
+        && incoming().followingCount == 0
+        && incoming().postsCount == 0
+        && incoming().projectsCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isSignedIn()
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['username', 'usernameLower', 'displayName', 'photoURL', 'bio', 'accountType', 'updatedAt'])) ||
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['postsCount', 'projectsCount', 'followingCount', 'updatedAt'])
+            && (incoming().postsCount - existing().postsCount) in [-1, 0, 1]
+            && (incoming().projectsCount - existing().projectsCount) in [-1, 0, 1]
+            && (incoming().followingCount - existing().followingCount) in [-1, 0, 1]) ||
+          (isVerified() && request.auth.uid != userId
+            && incoming().diff(existing()).affectedKeys().hasOnly(['followersCount', 'updatedAt'])
+            && (
+              (incoming().followersCount - existing().followersCount == 1
+                && existsAfter(/databases/$(database)/documents/follows/$(request.auth.uid + '_' + userId))) ||
+              (incoming().followersCount - existing().followersCount == -1
+                && !existsAfter(/databases/$(database)/documents/follows/$(request.auth.uid + '_' + userId)))
+            ))
+        );
+
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+
+    // ---------------------------------------------------------
+    // Private User Account Data (PII strictly isolated)
+    // ---------------------------------------------------------
+    match /users_private/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && incoming().keys().hasAll(['uid', 'email', 'emailVerified', 'updatedAt'])
+        && incoming().keys().hasOnly(['uid', 'email', 'emailVerified', 'updatedAt'])
+        && isValidUserPrivate(incoming(), userId)
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserPrivate(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'emailVerified', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+
+    // ---------------------------------------------------------
+    // Unique Username Reservations
+    // ---------------------------------------------------------
+    match /usernames/{usernameLower} {
+      allow get: if isValidId(usernameLower) && isSignedIn();
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && incoming().keys().hasAll(['uid', 'username', 'createdAt'])
+        && incoming().keys().hasOnly(['uid', 'username', 'createdAt'])
+        && isValidUsernameReservation(incoming(), usernameLower)
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+      allow delete: if isValidId(usernameLower) && existing().uid == request.auth.uid;
+    }
+
+    // ---------------------------------------------------------
+    // Community Posts (songs, beats, videos, updates, projects)
+    // ---------------------------------------------------------
+    match /posts/{postId} {
+      allow get: if isValidId(postId) && isSignedIn() && (existing().isPublic == true || existing().authorId == request.auth.uid);
+      allow list: if isSignedIn() && (resource.data.isPublic == true || resource.data.authorId == request.auth.uid);
+
+      allow create: if isValidId(postId)
+        && isVerified()
+        && incoming().keys().hasAll(['authorId', 'authorUsername', 'authorDisplayName', 'authorPhotoURL', 'authorType', 'type', 'title', 'description', 'genre', 'mediaUrl', 'mediaType', 'mediaFileName', 'durationSec', 'waveformPeaks', 'projectId', 'likesCount', 'commentsCount', 'repostsCount', 'playsCount', 'isPublic', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['authorId', 'authorUsername', 'authorDisplayName', 'authorPhotoURL', 'authorType', 'type', 'title', 'description', 'genre', 'bpm', 'keySignature', 'mediaUrl', 'mediaType', 'mediaFileName', 'durationSec', 'waveformPeaks', 'projectId', 'likesCount', 'commentsCount', 'repostsCount', 'playsCount', 'isPublic', 'createdAt', 'updatedAt'])
+        && isValidPost(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().likesCount == 0
+        && incoming().commentsCount == 0
+        && incoming().repostsCount == 0
+        && incoming().playsCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(postId)
+        && isVerified()
+        && isValidPost(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (existing().authorId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'genre', 'bpm', 'keySignature', 'isPublic', 'updatedAt'])) ||
+          (incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt'])
+            && (
+              (incoming().likesCount - existing().likesCount == 1
+                && existsAfter(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid))) ||
+              (incoming().likesCount - existing().likesCount == -1
+                && !existsAfter(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid)))
+            )) ||
+          (incoming().diff(existing()).affectedKeys().hasOnly(['repostsCount', 'updatedAt'])
+            && (
+              (incoming().repostsCount - existing().repostsCount == 1
+                && existsAfter(/databases/$(database)/documents/posts/$(postId)/reposts/$(request.auth.uid))) ||
+              (incoming().repostsCount - existing().repostsCount == -1
+                && !existsAfter(/databases/$(database)/documents/posts/$(postId)/reposts/$(request.auth.uid)))
+            )) ||
+          (incoming().diff(existing()).affectedKeys().hasOnly(['commentsCount', 'updatedAt'])
+            && (incoming().commentsCount - existing().commentsCount) in [-1, 1]) ||
+          (incoming().diff(existing()).affectedKeys().hasOnly(['playsCount', 'updatedAt'])
+            && (incoming().playsCount - existing().playsCount) == 1)
+        );
+
+      allow delete: if isValidId(postId) && isSignedIn() && existing().authorId == request.auth.uid;
+
+      match /comments/{commentId} {
+        allow get: if isValidId(postId) && isValidId(commentId) && isSignedIn()
+          && (get(/databases/$(database)/documents/posts/$(postId)).data.isPublic == true
+            || get(/databases/$(database)/documents/posts/$(postId)).data.authorId == request.auth.uid);
+        allow list: if isSignedIn()
+          && (get(/databases/$(database)/documents/posts/$(postId)).data.isPublic == true
+            || get(/databases/$(database)/documents/posts/$(postId)).data.authorId == request.auth.uid);
+
+        allow create: if isValidId(postId) && isValidId(commentId)
+          && isVerified()
+          && exists(/databases/$(database)/documents/posts/$(postId))
+          && incoming().keys().hasAll(['authorId', 'authorUsername', 'authorDisplayName', 'authorPhotoURL', 'text', 'createdAt'])
+          && incoming().keys().hasOnly(['authorId', 'authorUsername', 'authorDisplayName', 'authorPhotoURL', 'text', 'createdAt'])
+          && isValidComment(incoming())
+          && incoming().createdAt == request.time;
+
+        allow update: if false;
+        allow delete: if isValidId(postId) && isValidId(commentId) && isSignedIn()
+          && (existing().authorId == request.auth.uid
+            || get(/databases/$(database)/documents/posts/$(postId)).data.authorId == request.auth.uid);
+      }
+
+      match /likes/{userId} {
+        allow get: if isValidId(postId) && isValidId(userId) && isSignedIn();
+        allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+        allow create: if isValidId(postId) && isValidId(userId)
+          && isVerified()
+          && isOwner(userId)
+          && exists(/databases/$(database)/documents/posts/$(postId))
+          && incoming().keys().hasAll(['userId', 'postId', 'createdAt'])
+          && incoming().keys().hasOnly(['userId', 'postId', 'createdAt'])
+          && isValidPostReaction(incoming(), postId, userId)
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(postId) && isValidId(userId) && isOwner(userId);
+      }
+
+      match /reposts/{userId} {
+        allow get: if isValidId(postId) && isValidId(userId) && isSignedIn();
+        allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+        allow create: if isValidId(postId) && isValidId(userId)
+          && isVerified()
+          && isOwner(userId)
+          && exists(/databases/$(database)/documents/posts/$(postId))
+          && incoming().keys().hasAll(['userId', 'postId', 'createdAt'])
+          && incoming().keys().hasOnly(['userId', 'postId', 'createdAt'])
+          && isValidPostReaction(incoming(), postId, userId)
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(postId) && isValidId(userId) && isOwner(userId);
+      }
+    }
+
+    // ---------------------------------------------------------
+    // Follows
+    // ---------------------------------------------------------
+    match /follows/{followId} {
+      allow get: if isValidId(followId) && isSignedIn();
+      allow list: if isSignedIn() && (resource.data.followerId == request.auth.uid || resource.data.followingId == request.auth.uid);
+
+      allow create: if isValidId(followId)
+        && isVerified()
+        && incoming().keys().hasAll(['followerId', 'followingId', 'createdAt'])
+        && incoming().keys().hasOnly(['followerId', 'followingId', 'createdAt'])
+        && isValidFollow(incoming())
+        && incoming().followerId == request.auth.uid
+        && followId == incoming().followerId + '_' + incoming().followingId
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+      allow delete: if isValidId(followId) && isSignedIn() && existing().followerId == request.auth.uid;
+    }
+
+    // ---------------------------------------------------------
+    // Notifications (strictly recipient scoped)
+    // ---------------------------------------------------------
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && isSignedIn() && existing().recipientId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.recipientId == request.auth.uid;
+
+      allow create: if isValidId(notificationId)
+        && isVerified()
+        && incoming().keys().hasAll(['recipientId', 'actorId', 'actorUsername', 'actorDisplayName', 'actorPhotoURL', 'type', 'targetId', 'targetTitle', 'message', 'read', 'createdAt'])
+        && incoming().keys().hasOnly(['recipientId', 'actorId', 'actorUsername', 'actorDisplayName', 'actorPhotoURL', 'type', 'targetId', 'targetTitle', 'message', 'read', 'createdAt'])
+        && isValidNotification(incoming())
+        && incoming().actorId == request.auth.uid
+        && incoming().read == false
+        && incoming().createdAt == request.time;
+
+      allow update: if isValidId(notificationId)
+        && isSignedIn()
+        && isValidNotification(incoming())
+        && existing().recipientId == request.auth.uid
+        && incoming().recipientId == existing().recipientId
+        && incoming().actorId == existing().actorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+
+      allow delete: if isValidId(notificationId) && isSignedIn() && existing().recipientId == request.auth.uid;
+    }
+
+    // ---------------------------------------------------------
+    // Projects & Collaboration
+    // ---------------------------------------------------------
+    match /projects/{projectId} {
+      allow get: if isValidId(projectId) && isSignedIn() && (
+        existing().ownerId == request.auth.uid ||
+        existing().isPublic == true ||
+        request.auth.uid in existing().collaboratorIds
+      );
+      allow list: if isSignedIn() && (
+        resource.data.ownerId == request.auth.uid ||
+        resource.data.isPublic == true ||
+        request.auth.uid in resource.data.collaboratorIds
+      );
+
+      allow create: if isValidId(projectId)
+        && isVerified()
+        && incoming().keys().hasAll(['ownerId', 'ownerUsername', 'title', 'description', 'bpm', 'timeSignature', 'musicalKey', 'isPublic', 'collaboratorIds', 'masterVolume', 'masterEffects', 'tracks', 'version', 'lastEditedBy', 'lastEditedByName', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'ownerUsername', 'title', 'description', 'bpm', 'timeSignature', 'musicalKey', 'isPublic', 'collaboratorIds', 'masterVolume', 'masterEffects', 'tracks', 'genre', 'coverUrl', 'durationSec', 'version', 'lastEditedBy', 'lastEditedByName', 'createdAt', 'updatedAt'])
+        && isValidProject(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().version == 1
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(projectId)
+        && isVerified()
+        && isValidProject(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (existing().ownerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'bpm', 'timeSignature', 'musicalKey', 'isPublic', 'collaboratorIds', 'masterVolume', 'masterEffects', 'tracks', 'genre', 'coverUrl', 'durationSec', 'version', 'lastEditedBy', 'lastEditedByName', 'updatedAt'])
+            && incoming().version == existing().version + 1) ||
+          (isProjectEditor(projectId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['bpm', 'timeSignature', 'musicalKey', 'masterVolume', 'masterEffects', 'tracks', 'durationSec', 'version', 'lastEditedBy', 'lastEditedByName', 'updatedAt'])
+            && incoming().version == existing().version + 1) ||
+          (hasAcceptedInvite(projectId)
+            && request.auth.uid in incoming().collaboratorIds
+            && !(request.auth.uid in existing().collaboratorIds)
+            && incoming().collaboratorIds.size() == existing().collaboratorIds.size() + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['collaboratorIds', 'updatedAt']))
+        );
+
+      allow delete: if isValidId(projectId) && isSignedIn() && existing().ownerId == request.auth.uid;
+
+      match /collaborators/{collabUserId} {
+        allow get: if isValidId(projectId) && isValidId(collabUserId) && isSignedIn()
+          && (isProjectMember(projectId) || collabUserId == request.auth.uid || get(/databases/$(database)/documents/projects/$(projectId)).data.isPublic == true);
+        allow list: if isSignedIn()
+          && (isProjectMember(projectId) || get(/databases/$(database)/documents/projects/$(projectId)).data.isPublic == true);
+
+        allow create: if isValidId(projectId) && isValidId(collabUserId)
+          && isVerified()
+          && incoming().keys().hasAll(['userId', 'username', 'displayName', 'photoURL', 'role', 'addedBy', 'addedAt'])
+          && incoming().keys().hasOnly(['userId', 'username', 'displayName', 'photoURL', 'role', 'addedBy', 'addedAt'])
+          && isValidProjectCollaborator(incoming(), collabUserId)
+          && incoming().addedAt == request.time
+          && (
+            isProjectOwnerAfter(projectId) ||
+            (collabUserId == request.auth.uid
+              && incoming().role in ['editor', 'viewer']
+              && hasAcceptedInvite(projectId))
+          );
+
+        allow update: if isValidId(projectId) && isValidId(collabUserId)
+          && isVerified()
+          && isProjectOwner(projectId)
+          && isValidProjectCollaborator(incoming(), collabUserId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName', 'photoURL']);
+
+        allow delete: if isValidId(projectId) && isValidId(collabUserId) && isSignedIn()
+          && (isProjectOwner(projectId) || collabUserId == request.auth.uid);
+      }
+
+      match /comments/{commentId} {
+        allow get: if isValidId(projectId) && isValidId(commentId) && isSignedIn()
+          && (isProjectMember(projectId) || get(/databases/$(database)/documents/projects/$(projectId)).data.isPublic == true);
+        allow list: if isSignedIn()
+          && (isProjectMember(projectId) || get(/databases/$(database)/documents/projects/$(projectId)).data.isPublic == true);
+
+        allow create: if isValidId(projectId) && isValidId(commentId)
+          && isVerified()
+          && (isProjectMember(projectId) || get(/databases/$(database)/documents/projects/$(projectId)).data.isPublic == true)
+          && incoming().keys().hasAll(['authorId', 'authorUsername', 'authorDisplayName', 'timeSec', 'text', 'createdAt'])
+          && incoming().keys().hasOnly(['authorId', 'authorUsername', 'authorDisplayName', 'timeSec', 'text', 'createdAt'])
+          && isValidProjectComment(incoming())
+          && incoming().createdAt == request.time;
+
+        allow update: if false;
+        allow delete: if isValidId(projectId) && isValidId(commentId) && isSignedIn()
+          && (existing().authorId == request.auth.uid || isProjectOwner(projectId));
+      }
+    }
+
+    // ---------------------------------------------------------
+    // Collaboration Invitations (deterministic ID: projectId_inviteeUid for registered users)
+    // ---------------------------------------------------------
+    match /invitations/{invitationId} {
+      allow get: if isValidId(invitationId) && isSignedIn() && (
+        existing().inviterId == request.auth.uid ||
+        existing().inviteeId == request.auth.uid ||
+        (request.auth.token.email_verified == true && existing().inviteeEmail == request.auth.token.email)
+      );
+      allow list: if isSignedIn() && (
+        resource.data.inviterId == request.auth.uid ||
+        resource.data.inviteeId == request.auth.uid ||
+        (request.auth.token.email_verified == true && resource.data.inviteeEmail == request.auth.token.email)
+      );
+
+      allow create: if isValidId(invitationId)
+        && isVerified()
+        && incoming().keys().hasAll(['projectId', 'projectTitle', 'inviterId', 'inviterUsername', 'inviteeId', 'inviteeUsername', 'inviteeEmail', 'role', 'status', 'inviteCode', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['projectId', 'projectTitle', 'inviterId', 'inviterUsername', 'inviteeId', 'inviteeUsername', 'inviteeEmail', 'role', 'status', 'inviteCode', 'createdAt', 'updatedAt'])
+        && isValidInvitation(incoming())
+        && incoming().inviterId == request.auth.uid
+        && incoming().status == 'pending'
+        && isProjectOwner(incoming().projectId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(invitationId)
+        && isVerified()
+        && isValidInvitation(incoming())
+        && existing().status == 'pending'
+        && incoming().projectId == existing().projectId
+        && incoming().inviterId == existing().inviterId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (existing().inviteeId == request.auth.uid || (request.auth.token.email_verified == true && existing().inviteeEmail == request.auth.token.email))
+          && incoming().status in ['accepted', 'declined']
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'inviteeId', 'updatedAt'])
+        );
+
+      allow delete: if isValidId(invitationId) && isSignedIn()
+        && (existing().inviterId == request.auth.uid || existing().inviteeId == request.auth.uid);
+    }
+
+    // ---------------------------------------------------------
+    // Audio Presets
+    // ---------------------------------------------------------
+    match /presets/{presetId} {
+      allow get: if isValidId(presetId) && isSignedIn() && (existing().ownerId == request.auth.uid || existing().isPublic == true);
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || resource.data.isPublic == true);
+
+      allow create: if isValidId(presetId)
+        && isVerified()
+        && incoming().keys().hasAll(['ownerId', 'ownerUsername', 'name', 'category', 'description', 'effects', 'isPublic', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'ownerUsername', 'name', 'category', 'description', 'effects', 'isPublic', 'createdAt', 'updatedAt'])
+        && isValidAudioPreset(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(presetId)
+        && isVerified()
+        && isValidAudioPreset(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'description', 'effects', 'isPublic', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isValidId(presetId) && isSignedIn() && existing().ownerId == request.auth.uid;
+    }
+
+    // ---------------------------------------------------------
+    // User Imported Samples
+    // ---------------------------------------------------------
+    match /samples/{sampleId} {
+      allow get: if isValidId(sampleId) && isSignedIn() && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isValidId(sampleId)
+        && isVerified()
+        && incoming().keys().hasAll(['ownerId', 'name', 'category', 'packName', 'bpm', 'keySignature', 'durationSec', 'audioUrl', 'createdAt'])
+        && incoming().keys().hasOnly(['ownerId', 'name', 'category', 'packName', 'bpm', 'keySignature', 'durationSec', 'audioUrl', 'createdAt'])
+        && isValidUserSample(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+      allow delete: if isValidId(sampleId) && isSignedIn() && existing().ownerId == request.auth.uid;
+    }
+  }
+}

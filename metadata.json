@@ -1,0 +1,6 @@
+{
+  "name": "KAIZE STUDIOS",
+  "description": "Professional multitrack music production studio, real-time mixer, vocal effects engine, and social music community.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

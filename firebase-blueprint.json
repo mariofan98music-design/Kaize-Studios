@@ -1,0 +1,308 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Public artist or producer profile visible across KAIZE STUDIOS. Contains no private PII such as email.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 3, "maxLength": 30, "pattern": "^[a-zA-Z0-9_]+$" },
+        "usernameLower": { "type": "string", "minLength": 3, "maxLength": 30, "pattern": "^[a-z0-9_]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "photoURL": { "type": "string", "maxLength": 1000 },
+        "bio": { "type": "string", "maxLength": 500 },
+        "accountType": { "type": "string", "enum": ["artist", "producer"] },
+        "followersCount": { "type": "number" },
+        "followingCount": { "type": "number" },
+        "postsCount": { "type": "number" },
+        "projectsCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "username", "usernameLower", "displayName", "photoURL", "bio", "accountType", "followersCount", "followingCount", "postsCount", "projectsCount", "createdAt", "updatedAt"]
+    },
+    "UserPrivate": {
+      "title": "UserPrivate",
+      "description": "Private account record containing PII isolated strictly to the account owner.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "emailVerified": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "emailVerified", "updatedAt"]
+    },
+    "UsernameReservation": {
+      "title": "UsernameReservation",
+      "description": "Global uniqueness index mapping lowercase usernames to user UIDs.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 3, "maxLength": 30, "pattern": "^[a-zA-Z0-9_]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "username", "createdAt"]
+    },
+    "Post": {
+      "title": "Post",
+      "description": "Community post representing a shared song, beat, music video, studio update, or project.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorUsername": { "type": "string", "minLength": 3, "maxLength": 30 },
+        "authorDisplayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "authorPhotoURL": { "type": "string", "maxLength": 1000 },
+        "authorType": { "type": "string", "enum": ["artist", "producer"] },
+        "type": { "type": "string", "enum": ["song", "beat", "video", "update", "project"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 1500 },
+        "genre": { "type": "string", "maxLength": 40 },
+        "bpm": { "type": "number" },
+        "keySignature": { "type": "string", "maxLength": 20 },
+        "mediaUrl": { "type": "string", "maxLength": 1500 },
+        "mediaType": { "type": "string", "maxLength": 80 },
+        "mediaFileName": { "type": "string", "maxLength": 200 },
+        "durationSec": { "type": "number" },
+        "waveformPeaks": { "type": "array" },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "likesCount": { "type": "number" },
+        "commentsCount": { "type": "number" },
+        "repostsCount": { "type": "number" },
+        "playsCount": { "type": "number" },
+        "isPublic": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorUsername", "authorDisplayName", "authorPhotoURL", "authorType", "type", "title", "description", "genre", "mediaUrl", "mediaType", "mediaFileName", "durationSec", "waveformPeaks", "projectId", "likesCount", "commentsCount", "repostsCount", "playsCount", "isPublic", "createdAt", "updatedAt"]
+    },
+    "Comment": {
+      "title": "Comment",
+      "description": "Comment on a community post.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorUsername": { "type": "string", "minLength": 3, "maxLength": 30 },
+        "authorDisplayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "authorPhotoURL": { "type": "string", "maxLength": 1000 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorUsername", "authorDisplayName", "authorPhotoURL", "text", "createdAt"]
+    },
+    "PostReaction": {
+      "title": "PostReaction",
+      "description": "Like or repost edge keyed by the acting user UID.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "postId", "createdAt"]
+    },
+    "Follow": {
+      "title": "Follow",
+      "description": "Directional follow relationship between two users.",
+      "type": "object",
+      "properties": {
+        "followerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "followingId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["followerId", "followingId", "createdAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Real-time notification triggered by authentic user activity.",
+      "type": "object",
+      "properties": {
+        "recipientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUsername": { "type": "string", "maxLength": 30 },
+        "actorDisplayName": { "type": "string", "maxLength": 60 },
+        "actorPhotoURL": { "type": "string", "maxLength": 1000 },
+        "type": { "type": "string", "enum": ["follow", "like", "comment", "repost", "mention", "collab_invite", "collab_accepted", "project_update"] },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "targetTitle": { "type": "string", "maxLength": 120 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientId", "actorId", "actorUsername", "actorDisplayName", "actorPhotoURL", "type", "targetId", "targetTitle", "message", "read", "createdAt"]
+    },
+    "Project": {
+      "title": "Project",
+      "description": "Multitrack DAW project with timeline arrangement, mixer state, effects chain, and optimistic version control.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUsername": { "type": "string", "maxLength": 30 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "description": { "type": "string", "maxLength": 600 },
+        "bpm": { "type": "number" },
+        "timeSignature": { "type": "string", "maxLength": 10 },
+        "musicalKey": { "type": "string", "maxLength": 20 },
+        "isPublic": { "type": "boolean" },
+        "collaboratorIds": { "type": "array" },
+        "masterVolume": { "type": "number" },
+        "masterEffects": { "type": "array" },
+        "tracks": { "type": "array" },
+        "genre": { "type": "string", "maxLength": 40 },
+        "coverUrl": { "type": "string", "maxLength": 1500 },
+        "durationSec": { "type": "number" },
+        "version": { "type": "number" },
+        "lastEditedBy": { "type": "string", "maxLength": 128 },
+        "lastEditedByName": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "ownerUsername", "title", "description", "bpm", "timeSignature", "musicalKey", "isPublic", "collaboratorIds", "masterVolume", "masterEffects", "tracks", "version", "lastEditedBy", "lastEditedByName", "createdAt", "updatedAt"]
+    },
+    "ProjectCollaborator": {
+      "title": "ProjectCollaborator",
+      "description": "Subcollection entry representing a collaborator role on a project.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "maxLength": 30 },
+        "displayName": { "type": "string", "maxLength": 60 },
+        "photoURL": { "type": "string", "maxLength": 1000 },
+        "role": { "type": "string", "enum": ["owner", "editor", "viewer"] },
+        "addedBy": { "type": "string", "maxLength": 128 },
+        "addedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "username", "displayName", "photoURL", "role", "addedBy", "addedAt"]
+    },
+    "ProjectComment": {
+      "title": "ProjectComment",
+      "description": "Time-stamped collaboration comment inside a Studio project.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorUsername": { "type": "string", "maxLength": 30 },
+        "authorDisplayName": { "type": "string", "maxLength": 60 },
+        "timeSec": { "type": "number" },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorUsername", "authorDisplayName", "timeSec", "text", "createdAt"]
+    },
+    "Invitation": {
+      "title": "Invitation",
+      "description": "Project collaboration invitation sent by username or email.",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectTitle": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "inviterId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "inviterUsername": { "type": "string", "maxLength": 30 },
+        "inviteeId": { "type": "string", "maxLength": 128 },
+        "inviteeUsername": { "type": "string", "maxLength": 30 },
+        "inviteeEmail": { "type": "string", "maxLength": 254 },
+        "role": { "type": "string", "enum": ["editor", "viewer"] },
+        "status": { "type": "string", "enum": ["pending", "accepted", "declined"] },
+        "inviteCode": { "type": "string", "minLength": 6, "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "projectTitle", "inviterId", "inviterUsername", "inviteeId", "inviteeUsername", "inviteeEmail", "role", "status", "inviteCode", "createdAt", "updatedAt"]
+    },
+    "AudioPreset": {
+      "title": "AudioPreset",
+      "description": "Saved vocal, rap, singing, mixing, or custom effect chain preset.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUsername": { "type": "string", "maxLength": 30 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "category": { "type": "string", "enum": ["vocal", "rap", "singing", "mixing", "custom"] },
+        "description": { "type": "string", "maxLength": 300 },
+        "effects": { "type": "array" },
+        "isPublic": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "ownerUsername", "name", "category", "description", "effects", "isPublic", "createdAt", "updatedAt"]
+    },
+    "UserSample": {
+      "title": "UserSample",
+      "description": "User-imported beat pack or audio sample metadata.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "category": { "type": "string", "enum": ["drum_kit", "808", "kick", "snare", "hihat", "percussion", "melody", "loop", "fx", "sample"] },
+        "packName": { "type": "string", "maxLength": 80 },
+        "bpm": { "type": "number" },
+        "keySignature": { "type": "string", "maxLength": 20 },
+        "durationSec": { "type": "number" },
+        "audioUrl": { "type": "string", "maxLength": 1500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "category", "packName", "bpm", "keySignature", "durationSec", "audioUrl", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Public user profiles for discovery, search, and attribution."
+    },
+    "/users_private/{userId}": {
+      "schema": { "$ref": "#/entities/UserPrivate" },
+      "description": "Private PII isolated strictly to the account owner."
+    },
+    "/usernames/{usernameLower}": {
+      "schema": { "$ref": "#/entities/UsernameReservation" },
+      "description": "Enforces unique usernames across accounts."
+    },
+    "/posts/{postId}": {
+      "schema": { "$ref": "#/entities/Post" },
+      "description": "Community songs, beats, videos, updates, and shared projects."
+    },
+    "/posts/{postId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/Comment" },
+      "description": "Comments attached to community posts."
+    },
+    "/posts/{postId}/likes/{userId}": {
+      "schema": { "$ref": "#/entities/PostReaction" },
+      "description": "Like records keyed by user UID."
+    },
+    "/posts/{postId}/reposts/{userId}": {
+      "schema": { "$ref": "#/entities/PostReaction" },
+      "description": "Repost records keyed by user UID."
+    },
+    "/follows/{followId}": {
+      "schema": { "$ref": "#/entities/Follow" },
+      "description": "Directional follower-to-following edges."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Real-time notifications scoped strictly to recipientId."
+    },
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/Project" },
+      "description": "Multitrack DAW projects and collaboration state."
+    },
+    "/projects/{projectId}/collaborators/{collabUserId}": {
+      "schema": { "$ref": "#/entities/ProjectCollaborator" },
+      "description": "Collaborator permissions scoped per project."
+    },
+    "/projects/{projectId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/ProjectComment" },
+      "description": "Time-stamped collaboration notes inside Studio."
+    },
+    "/invitations/{invitationId}": {
+      "schema": { "$ref": "#/entities/Invitation" },
+      "description": "Collaboration invitations between users."
+    },
+    "/presets/{presetId}": {
+      "schema": { "$ref": "#/entities/AudioPreset" },
+      "description": "Saved vocal and mixing effect chain presets."
+    },
+    "/samples/{sampleId}": {
+      "schema": { "$ref": "#/entities/UserSample" },
+      "description": "User-imported sample and beat pack metadata."
+    }
+  }
+}
